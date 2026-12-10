@@ -164,6 +164,12 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
     <p class="mut"><a href="#" id="unpair">unpair this phone</a> · <a href="#" id="viewSwitch">switch to camera mode</a></p>
   </div>
 </section>
+
+<details class="card hide" id="dbgBox"><summary>connection log (send me a screenshot if something's broken)</summary>
+  <div class="row"><button id="dbgCopy">copy log</button></div>
+  <pre id="dbg" style="white-space:pre-wrap;font-size:12px;line-height:1.35;color:var(--mut);margin:0"></pre>
+</details>
+<p class="mut" id="verTxt"></p>
 </div>
 
 <div id="blk" class="hide"><span id="blkTxt">tap to wake</span></div>
@@ -175,6 +181,28 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
 <script>
 {
 const $ = id => document.getElementById(id);
+const VER = '5';
+$('verTxt').textContent = 'okCAM version ' + VER;
+const dbgLines = [];
+function dbg(m) {
+  dbgLines.unshift(new Date().toLocaleTimeString([], { hour12: false }) + '  ' + m);
+  dbgLines.length = Math.min(dbgLines.length, 80);
+  const el = document.getElementById('dbg'); if (el) el.textContent = dbgLines.join('\n');
+}
+window.addEventListener('error', e => dbg('error: ' + e.message));
+// auto update: if a newer okCAM is online, load it (once per version)
+async function checkVer() {
+  try {
+    const v = (await (await fetch('version.txt?' + Date.now(), { cache: 'no-store' })).text()).trim();
+    if (v && v !== VER && sessionStorage.getItem('okcam.upd') !== v) { sessionStorage.setItem('okcam.upd', v); location.replace(location.pathname + '?v=' + v + location.hash); }
+  } catch {}
+}
+checkVer(); setInterval(checkVer, 120000);
+function watchPc(label, pc) {
+  if (!pc) return;
+  pc.addEventListener('iceconnectionstatechange', () => dbg(label + ' link: ' + pc.iceConnectionState));
+  pc.addEventListener('icecandidate', e => { if (e.candidate) dbg(label + ' found route: ' + (e.candidate.type || '?') + ' ' + (e.candidate.protocol || '')); });
+}
 const show = (el, on) => el.classList.toggle('hide', !on);
 const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -213,9 +241,10 @@ async function keepAwake() {
 /* ---------------- ROLE ---------------- */
 function go(role) {
   save('okcam.role', role);
-  show($('home'), false); show($('cam'), role === 'cam'); show($('view'), role === 'view');
+  show($('home'), false); show($('cam'), role === 'cam'); show($('view'), role === 'view'); show($('dbgBox'), true);
   if (role === 'cam') camInit(); else viewInit();
 }
+$('dbgCopy').onclick = () => copy('okCAM ' + VER + ' ' + navigator.userAgent + '\n' + dbgLines.join('\n'), $('dbgCopy'));
 $('pickCam').onclick = () => go('cam');
 $('pickView').onclick = () => go('view');
 $('camSwitch').onclick = e => { e.preventDefault(); save('okcam.role', 'view'); location.reload(); };
@@ -231,7 +260,7 @@ let cfg, stream = null, peer = null, peerTimer = null, camLog = [];
 const viewers = new Set(), calls = new Map();
 const pairUrl = () => location.origin + location.pathname + '#watch=' + cfg.id + '.' + cfg.key;
 
-function camStat(t, live) { $('camStat').textContent = t; $('camDot').classList.toggle('on', !!live); }
+function camStat(t, live) { if ($('camStat').textContent !== t) dbg('camera: ' + t); $('camStat').textContent = t; $('camDot').classList.toggle('on', !!live); }
 function camCfgSave() { save('okcam.cam', cfg); }
 
 function camInit() {
@@ -301,25 +330,28 @@ function startPeer() {
       return;
     }
     conn.on('open', () => {
+      dbg('viewer joined ' + conn.peer.slice(0, 6)); conn.lastSeen = Date.now(); watchPc('data', conn.peerConnection);
       viewers.add(conn); updViewers();
       conn.send({ t: 'log', items: camLog.slice(0, 12) });
       sendStatus();
     });
-    conn.on('data', d => camCmd(d, conn));
-    const gone = () => { if (!viewers.has(conn)) return; viewers.delete(conn); const c = calls.get(conn.peer); if (c) c.close(); calls.delete(conn.peer); updViewers(); };
+    conn.on('data', d => { conn.lastSeen = Date.now(); camCmd(d, conn); });
+    const gone = () => { if (!viewers.has(conn)) return; dbg('viewer left ' + conn.peer.slice(0, 6)); viewers.delete(conn); const c = calls.get(conn.peer); if (c) c.close(); calls.delete(conn.peer); updViewers(); };
     conn.on('close', gone); conn.on('error', gone);
   });
   p.on('call', call => {
+    dbg('video request from ' + call.peer.slice(0, 6) + (stream ? '' : ' (camera not started)'));
     if (!call.metadata || call.metadata.key !== cfg.key || !stream) { call.close(); return; }
     const old = calls.get(call.peer); if (old && old !== call) old.close();
     calls.set(call.peer, call);
-    call.answer(stream);
+    call.answer(stream); watchPc('video', call.peerConnection);
+    call.on('error', e => dbg('video error: ' + (e && e.type || e)));
     call.on('close', () => { if (calls.get(call.peer) === call) calls.delete(call.peer); });
     setTimeout(() => limitRate(call), 3000);
   });
   p.on('disconnected', () => { if (p !== peer) return; camStat('reconnecting…'); setTimeout(() => { if (p === peer && p.disconnected && !p.destroyed) p.reconnect(); }, 3000); });
   p.on('error', e => {
-    if (p !== peer) return;
+    if (p !== peer) return; dbg('camera error: ' + e.type);
     if (e.type === 'unavailable-id') { camStat('waiting for old session to clear…'); restartPeer(15000); }
     else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { camStat('offline, retrying…'); restartPeer(5000); }
   });
@@ -332,6 +364,8 @@ setInterval(() => {
   if (peer && peer.destroyed && !peerTimer) startPeer();
   else if (peer && peer.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch {} }
 }, 10000);
+// drop viewers that went quiet (phone locked, network gone)
+setInterval(() => { viewers.forEach(c => { if (c.lastSeen && Date.now() - c.lastSeen > 25000) { dbg('viewer timed out ' + c.peer.slice(0, 6)); try { c.close(); } catch {} viewers.delete(c); const k = calls.get(c.peer); if (k) k.close(); calls.delete(c.peer); updViewers(); } }); }, 5000);
 function restartPeer(ms) { clearTimeout(peerTimer); peerTimer = setTimeout(startPeer, ms); }
 
 function updViewers() {
@@ -469,7 +503,7 @@ function warn(msg) {
 }
 function sendStatus() {
   const b = batInfo();
-  const st = { t: 'st', motion: cfg && cfg.motion, torch: torchOn, n: viewers.size, bat: b ? b.pct : null, chg: b ? b.chg : null, mins: b ? b.mins : null, fps: cfg && +cfg.fps, lens: cfg ? lensName() : '', zoom: stream && stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings().zoom || null : null };
+  const st = { t: 'st', v: VER, motion: cfg && cfg.motion, torch: torchOn, n: viewers.size, bat: b ? b.pct : null, chg: b ? b.chg : null, mins: b ? b.mins : null, fps: cfg && +cfg.fps, lens: cfg ? lensName() : '', zoom: stream && stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings().zoom || null : null };
   viewers.forEach(c => { try { c.open && c.send(st); } catch {} });
 }
 
@@ -574,7 +608,7 @@ setInterval(() => { if (cfg && stream && +cfg.auto && Date.now() - lastTouch > c
 
 /* ---------------- VIEWER ---------------- */
 let pair = null, vpeer = null, vconn = null, vcall = null, vTimer = null, vLogItems = [], lastFrameT = -1, stuck = 0, recorder = null;
-function vStat(t, live) { $('vStat').textContent = t; $('vDot').classList.toggle('on', !!live); }
+function vStat(t, live) { if ($('vStat').textContent !== t) dbg('viewer: ' + t); $('vStat').textContent = t; $('vDot').classList.toggle('on', !!live); }
 
 function viewInit() {
   $('relayIn').value = load('okcam.relay') || '';
@@ -614,7 +648,7 @@ async function vConnect() {
   p.on('open', () => { if (p === vpeer) openConn(); });
   p.on('disconnected', () => { if (p === vpeer && !p.destroyed) setTimeout(() => { if (p === vpeer && p.disconnected && !p.destroyed) p.reconnect(); }, 2000); });
   p.on('error', e => {
-    if (p !== vpeer) return;
+    if (p !== vpeer) return; dbg('viewer error: ' + e.type);
     if (e.type === 'peer-unavailable') { vStat('camera is offline'); $('vOver').textContent = 'camera phone is offline or the page is closed. retrying…'; vRetry(6000); }
     else vRetry(5000);
   });
@@ -633,8 +667,11 @@ function dummyStream() {
 function startCall() {
   if (!vpeer || !vconn || !vconn.open) return;
   if (vcall) { try { vcall.close(); } catch {} }
-  const call = vcall = vpeer.call(pair.id, dummyStream(), { metadata: { key: pair.key } });
-  if (!call) return;
+  const call = vcall = vpeer.call(pair.id, dummyStream(), { metadata: { key: pair.key }, constraints: { offerToReceiveAudio: true, offerToReceiveVideo: true } });
+  if (!call) { dbg('could not start video call'); return; }
+  dbg('asking camera for video'); watchPc('video', call.peerConnection);
+  call.on('error', e => dbg('video error: ' + (e && e.type || e)));
+  call.on('close', () => dbg('video call closed'));
   call.on('stream', s => { if (call !== vcall) return; const v = $('viewVid'); v.srcObject = s; v.play().catch(() => {}); $('vOver').textContent = ''; vStat('live', true); stuck = 0; });
   setTimeout(() => { const pc = call.peerConnection; if (pc) pc.addEventListener('iceconnectionstatechange', () => { if (call === vcall && pc.iceConnectionState === 'failed') { vStat('connection dropped'); vRetry(1500); } }); }, 0);
 }
@@ -644,7 +681,7 @@ function openConn() {
   if (vconn) { try { vconn.close(); } catch {} }
   const c = vconn = vpeer.connect(pair.id, { metadata: { key: pair.key }, reliable: true });
   const to = setTimeout(() => { if (c === vconn && !c.open) vRetry(0); }, 15000);
-  c.on('open', () => { clearTimeout(to); vStat('getting video…'); startCall(); });
+  c.on('open', () => { clearTimeout(to); watchPc('data', c.peerConnection); vStat('getting video…'); startCall(); });
   c.on('data', vData);
   c.on('close', () => { if (c !== vconn) return; vStat('lost the camera'); $('vOver').textContent = 'lost connection, retrying…'; vRetry(3000); });
 }
@@ -653,6 +690,7 @@ function vData(d) {
   if (!d || typeof d !== 'object') return;
   if (d.t === 'denied') { vconn = null; vStat('wrong code'); $('vOver').textContent = 'the camera got a new pairing code. scan the QR again.'; try { localStorage.removeItem('okcam.pair'); } catch {} show($('pairBox'), true); clearTimeout(vTimer); if (vpeer) vpeer.destroy(); vpeer = null; return; }
   if (d.t === 'st') {
+    if (d.v !== VER && !vData.warned) { vData.warned = 1; dbg('camera runs version ' + (d.v || 'old') + ', this phone ' + VER); banner('the camera phone has a different okCAM version. reload the page on both phones.', 15000); }
     if (typeof d.bat === 'number') { const m = +d.mins; $('vBat').textContent = '🔋 ' + d.bat + '%' + (d.chg ? ' charging' : (m > 0 ? ' · ~' + Math.floor(m / 60) + 'h ' + (m % 60) + 'm left' : '')); show($('vBat'), true); }
     $('vArm').textContent = d.motion ? 'motion on' : 'motion off'; show($('vArm'), true);
     $('vMotion').textContent = 'motion: ' + (d.motion ? 'on' : 'off'); $('vMotion').classList.toggle('on', !!d.motion); $('vMotion').dataset.on = d.motion ? '1' : '';
@@ -672,6 +710,7 @@ function vData(d) {
 }
 const send = m => { if (vconn && vconn.open) vconn.send(m); else banner('not connected to the camera right now.'); };
 
+setInterval(() => { if (vconn && vconn.open) { try { vconn.send({ t: 'ping' }); } catch {} } }, 5000);
 // watchdog: if video freezes, ask the camera to resend it
 setInterval(() => {
   if (!pair || !vpeer || document.visibilityState !== 'visible') return;
