@@ -32,6 +32,8 @@ self.addEventListener('activate', event => {
 // before this served an old saved copy until a second refresh), saved copy only when offline.
 self.addEventListener('fetch', event => {
     const req = event.request;
+    // only okMUSIC's own page: other pages on this site (like /cam/) are left alone
+    if (req.mode === 'navigate' && new URL(req.url).pathname.split('/').length > 2) return;
     if (req.mode === 'navigate') {
         event.respondWith(
             fetch(req)
