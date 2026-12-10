@@ -107,6 +107,7 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
     <div class="set"><span>sensitivity</span><select id="sSens"><option value="1">low</option><option value="2">medium</option><option value="3">high</option></select></div>
     <div class="set"><span>lens<br><span class="mut">try each one to find the 0.5x</span></span><select id="sLens"><option value="">auto</option></select></div>
     <div class="set hide" id="zoomRow"><span>zoom <b id="zoomVal"></b></span><input type="range" id="sZoom" style="width:140px;accent-color:var(--acc)"></div>
+    <div class="set"><span>view shape<br><span class="mut">4:3 uses the whole sensor = wider view</span></span><select id="sAr"><option value="16:9">16:9</option><option value="4:3">4:3 (wider)</option></select></div>
     <div class="set"><span>quality</span><select id="sQ"><option value="480">480p (saves data)</option><option value="720">720p</option><option value="1080">1080p</option></select></div>
     <div class="set"><span>fps (smoothness)<br><span class="mut">lower = longer battery</span></span><select id="sFps"><option value="60">60</option><option value="30">30</option><option value="15">15</option><option value="5">5</option></select></div>
     <div class="set"><span>auto black screen<br><span class="mut">after no touching</span></span><select id="sAuto"><option value="1">1 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
@@ -234,7 +235,7 @@ function camStat(t, live) { $('camStat').textContent = t; $('camDot').classList.
 function camCfgSave() { save('okcam.cam', cfg); }
 
 function camInit() {
-  cfg = Object.assign({ motion: true, sens: 2, q: '720', fps: 30, auto: 5, br: 0, plug: true, corr: 1, mic: false, alerts: false, facing: 'environment' }, load('okcam.cam') || {});
+  cfg = Object.assign({ ar: '4:3', motion: true, sens: 2, q: '720', fps: 30, auto: 5, br: 0, plug: true, corr: 1, mic: false, alerts: false, facing: 'environment' }, load('okcam.cam') || {});
   if (!cfg.id) { cfg.id = 'okcam-' + rand(14); cfg.key = rand(16); cfg.topic = 'okcam-' + rand(12); camCfgSave(); }
   camLog = (load('okcam.log') || []).filter(x => x && x.at);
   renderLog($('camLog'), camLog);
@@ -254,12 +255,12 @@ function syncSettings() {
   $('sMic').textContent = cfg.mic ? 'on' : 'off'; $('sMic').classList.toggle('on', cfg.mic);
   $('sAlerts').textContent = cfg.alerts ? 'on' : 'off'; $('sAlerts').classList.toggle('on', cfg.alerts);
   $('sSens').value = String(cfg.sens); $('sQ').value = cfg.q;
-  $('sFps').value = String(cfg.fps); $('sAuto').value = String(cfg.auto); $('sBr').value = String(cfg.br);
+  $('sAr').value = cfg.ar; $('sFps').value = String(cfg.fps); $('sAuto').value = String(cfg.auto); $('sBr').value = String(cfg.br);
   $('sPlug').textContent = cfg.plug ? 'on' : 'off'; $('sPlug').classList.toggle('on', cfg.plug);
   $('topic').textContent = cfg.topic; show($('ntfyBox'), cfg.alerts);
 }
 
-const vCons = () => { const h = +cfg.q; return { ...(cfg.cam ? { deviceId: { exact: cfg.cam } } : { facingMode: { ideal: cfg.facing } }), zoom: true, width: { ideal: Math.round(h * 16 / 9) }, height: { ideal: h }, frameRate: { ideal: +cfg.fps, max: +cfg.fps } }; };
+const vCons = () => { const h = +cfg.q; return { ...(cfg.cam ? { deviceId: { exact: cfg.cam } } : { facingMode: { ideal: cfg.facing } }), zoom: true, width: { ideal: Math.round(h * (cfg.ar === '4:3' ? 4 / 3 : 16 / 9)) }, height: { ideal: h }, frameRate: { ideal: +cfg.fps, max: +cfg.fps } }; };
 async function getVideo() {
   return navigator.mediaDevices.getUserMedia({
     video: vCons(),
@@ -377,6 +378,7 @@ const lensName = () => (lenses.find(l => l.id === cfg.cam) || { name: 'auto' }).
 function zoomUi() {
   const t = stream && stream.getVideoTracks()[0], cap = t && t.getCapabilities ? t.getCapabilities().zoom : null;
   show($('zoomRow'), !!cap && cap.max > cap.min);
+  if (cap && cap.min < 1) $('zoomVal').title = 'this phone allows zooming out below 1x';
   if (!cap) return null;
   const z = $('sZoom'); z.min = cap.min; z.max = cap.max; z.step = cap.step || 0.1; z.value = t.getSettings().zoom || cap.min;
   $('zoomVal').textContent = (+z.value).toFixed(1) + 'x';
@@ -529,6 +531,7 @@ $('sFps').onchange = async e => {
   if (t) { try { const { zoom, ...c } = vCons(); await t.applyConstraints(c); } catch { camStart(); } }
   calls.forEach(limitRate); batTick(); sendStatus();
 };
+$('sAr').onchange = e => { cfg.ar = e.target.value; camCfgSave(); if (stream) swapVideo(); };
 $('sAuto').onchange = e => { cfg.auto = +e.target.value; camCfgSave(); };
 $('sBr').onchange = e => { cfg.br = +e.target.value; camCfgSave(); calls.forEach(limitRate); };
 $('sPlug').onclick = () => { cfg.plug = !cfg.plug; camCfgSave(); syncSettings(); };
