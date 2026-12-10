@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>okCAM</title>
+<meta name="theme-color" content="#111214">
+<link rel="icon" href="../favicon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, tool-like, nothing cute. IDEA: a camera's control screen.
+   PICTURE: the live feed itself, big. COLOUR: near-black, aluminium grey, one orange "rec" accent.
+   TYPE: Geist. LAYOUT: one column on phones, feed on top, controls under it. */
+:root{color-scheme:dark;--bg:#111214;--card:#1c1d21;--line:#2c2e33;--ink:#ececec;--mut:#9a9ca3;--acc:#ff4f00;--ok:#3ddc84}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,-apple-system,sans-serif;overflow-x:clip}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:34px;line-height:1.05;margin:8px 0 4px;font-weight:700}
+h2{font-size:19px;margin:0 0 8px;font-weight:500}
+p{margin:0 0 10px}.mut{color:var(--mut);font-size:14px}
+.hide{display:none!important}
+.choice{display:grid;gap:12px;margin-top:20px}
+.big{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;color:var(--ink);font:inherit;cursor:pointer}
+.big b{display:block;font-size:20px;margin-bottom:4px}
+.big:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.feed{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:16/9;min-height:200px}
+.feed video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.feed.flash{box-shadow:0 0 0 4px var(--acc)}
+.over{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mut);pointer-events:none}
+.chips{position:absolute;left:10px;top:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.chip{background:rgba(0,0,0,.6);border-radius:99px;padding:3px 10px;font-size:13px;white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px;vertical-align:1px}
+.dot.on{background:var(--acc);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.dot.on{animation:none}}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,select{font:inherit;font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:500}
+button.on{border-color:var(--acc);color:var(--acc)}
+input[type=text]{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px;border:1px solid var(--line);background:#0c0c0e;color:var(--ink);padding:8px 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+.set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.set:first-of-type{border-top:0}
+.qr{background:#fff;border-radius:12px;padding:10px;width:220px;max-width:100%;margin:8px 0}
+.qr img{display:block;width:100%;height:auto;image-rendering:pixelated}
+code{overflow-wrap:anywhere;font-size:14px;background:#0c0c0e;padding:2px 6px;border-radius:6px}
+.log{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.log figure{margin:0;background:#0c0c0e;border-radius:10px;overflow:hidden}
+.log img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.log figcaption{font-size:13px;padding:4px 8px;color:var(--mut)}
+.banner{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));background:var(--acc);color:#fff;border-radius:14px;padding:14px 16px;font-weight:500;z-index:20;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#blk{position:fixed;inset:0;background:#000;z-index:50;color:#333;font-size:13px}
+#blk span{position:absolute}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:40;display:grid;place-items:center;padding:16px}
+.modal .box{background:var(--card);border-radius:16px;padding:16px;max-width:600px;width:100%}
+.modal img,.modal video{width:100%;border-radius:10px;display:block;margin-bottom:10px}
+a{color:var(--acc)}
+summary{cursor:pointer;font-weight:500;min-height:28px}
+.batbig{font-size:28px;font-weight:700;line-height:1.15;margin:4px 0 6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- HOME -->
+<section id="home" class="hide">
+  <h1>okCAM</h1>
+  <p class="mut">your own live security camera. no app, no account, no ads.</p>
+  <div class="choice">
+    <button class="big" id="pickCam"><b>📷 this phone is the camera</b><span class="mut">the old phone that stays at home and films</span></button>
+    <button class="big" id="pickView"><b>👀 this phone watches</b><span class="mut">the phone you carry around</span></button>
+  </div>
+</section>
+
+<!-- CAMERA -->
+<section id="cam" class="hide">
+  <div class="feed" id="camFeed">
+    <video id="camVid" playsinline muted autoplay></video>
+    <div class="chips"><span class="chip"><span class="dot" id="camDot"></span><span id="camStat">starting…</span></span><span class="chip" id="camViewers">0 watching</span><span class="chip hide" id="camBatChip"></span></div>
+    <div class="over" id="camOver"></div>
+  </div>
+  <div class="row">
+    <button class="pri" id="camStart">start camera</button>
+    <button id="camBlack">black screen</button>
+    <button id="camFlip">flip camera</button>
+  </div>
+
+  <div class="card">
+    <h2>battery</h2>
+    <p class="batbig" id="batBig">checking…</p>
+    <p class="mut" id="batNote">rough guess at first, it gets more accurate after this phone has run for a while.</p>
+  </div>
+
+  <div class="card">
+    <h2>pair your phone</h2>
+    <p class="mut">scan this with the iPhone camera (or send yourself the link). only phones with this code can watch.</p>
+    <div class="qr" id="qr"></div>
+    <div class="row"><button id="copyLink">copy link</button></div>
+  </div>
+
+  <div class="card">
+    <h2>settings</h2>
+    <div class="set"><span>motion detection</span><button id="sMotion">on</button></div>
+    <div class="set"><span>sensitivity</span><select id="sSens"><option value="1">low</option><option value="2">medium</option><option value="3">high</option></select></div>
+    <div class="set"><span>quality</span><select id="sQ"><option value="480">480p (saves data)</option><option value="720">720p</option><option value="1080">1080p</option></select></div>
+    <div class="set"><span>fps (smoothness)<br><span class="mut">lower = longer battery</span></span><select id="sFps"><option value="60">60</option><option value="30">30</option><option value="15">15</option><option value="5">5</option></select></div>
+    <div class="set"><span>auto black screen<br><span class="mut">after no touching</span></span><select id="sAuto"><option value="1">1 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
+    <div class="set"><span>mobile data saver<br><span class="mut">caps how much data the stream uses</span></span><select id="sBr"><option value="0">off</option><option value="2500">1 GB/h</option><option value="1000">450 MB/h</option><option value="350">150 MB/h</option></select></div>
+    <div class="set"><span>microphone</span><button id="sMic">off</button></div>
+    <div class="set"><span>alert if unplugged or battery low</span><button id="sPlug">on</button></div>
+    <div class="set"><span>phone alerts (ntfy app)<br><span class="mut">works even with the watch page closed</span></span><button id="sAlerts">off</button></div>
+    <div id="ntfyBox" class="mut hide" style="padding:6px 0">
+      <p>on the iPhone: install the free <b>ntfy</b> app, tap +, and subscribe to this topic:</p>
+      <p><code id="topic"></code> <button id="copyTopic">copy</button></p>
+      <p><button id="testAlert">send a test alert</button> <span id="testRes"></span></p>
+    </div>
+    <div class="set"><span>new pairing code<br><span class="mut">kicks every phone that's watching</span></span><button id="sReset">reset</button></div>
+  </div>
+
+  <div class="card"><h2>motion log</h2><div class="log" id="camLog"><p class="mut">nothing yet.</p></div></div>
+  <p class="mut">keep this phone plugged in, on this screen. <a href="#" id="camSwitch">switch to watcher mode</a></p>
+</section>
+
+<!-- VIEWER -->
+<section id="view" class="hide">
+  <div id="pairBox" class="card hide">
+    <h2>pair with your camera</h2>
+    <p class="mut">scan the QR code on the camera phone, or paste its link here.</p>
+    <input type="text" id="pairIn" placeholder="paste the link from the camera phone">
+    <div class="row"><button class="pri" id="pairGo">connect</button></div>
+  </div>
+  <div id="viewMain" class="hide">
+    <div class="feed" id="viewFeed">
+      <video id="viewVid" playsinline muted autoplay></video>
+      <div class="chips"><span class="chip"><span class="dot" id="vDot"></span><span id="vStat">connecting…</span></span><span class="chip hide" id="vBat"></span><span class="chip hide" id="vArm"></span></div>
+      <div class="over" id="vOver">connecting to camera…</div>
+    </div>
+    <div class="row">
+      <button id="vSound">🔇 sound off</button>
+      <button id="vSnap">📸 photo</button>
+      <button id="vRec">⏺ record</button>
+      <button id="vFull">⛶ full screen</button>
+    </div>
+    <div class="row">
+      <button id="vMotion">motion: …</button>
+      <button id="vFlip">flip camera</button>
+      <button id="vTorch">🔦 flashlight</button>
+      <button id="vRetry">reconnect</button>
+    </div>
+    <div class="card"><h2>motion log</h2><div class="log" id="vLog"><p class="mut">nothing yet.</p></div></div>
+    <details class="card"><summary>not working on mobile data?</summary>
+      <p class="mut" style="margin-top:8px">some phone networks block direct connections. a free relay fixes it: make a free account at metered.ca, open "TURN server", copy the "credentials API" link and paste it here.</p>
+      <input type="text" id="relayIn" placeholder="https://yourname.metered.live/api/v1/turn/credentials?apiKey=...">
+      <div class="row"><button id="relaySave">save relay</button><span class="mut" id="relayRes"></span></div>
+    </details>
+    <p class="mut"><a href="#" id="unpair">unpair this phone</a> · <a href="#" id="viewSwitch">switch to camera mode</a></p>
+  </div>
+</section>
+</div>
+
+<div id="blk" class="hide"><span id="blkTxt">tap to wake</span></div>
+<div id="banner" class="banner hide"></div>
+<div id="modal" class="modal hide"><div class="box" id="modalBox"></div></div>
+
+<script src="peerjs.min.js"></script>
+<script src="qrcode.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const show = (el, on) => el.classList.toggle('hide', !on);
+const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const ABC = 'abcdefghjkmnpqrstuvwxyz23456789';
+const rand = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => ABC[b % ABC.length]).join('');
+const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
+const tm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const day = t => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? 'today' : d.toLocaleDateString([], { day: 'numeric', month: 'short' }); };
+const okImg = s => typeof s === 'string' && s.startsWith('data:image/jpeg');
+
+function banner(txt, ms = 6000) {
+  const b = $('banner'); b.textContent = txt; show(b, true);
+  clearTimeout(banner.t); banner.t = setTimeout(() => show(b, false), ms);
+}
+$('banner').onclick = () => show($('banner'), false);
+function modal(nodes) { const b = $('modalBox'); b.replaceChildren(...nodes); show($('modal'), true); }
+$('modal').onclick = e => { if (e.target.id === 'modal') show($('modal'), false); };
+
+function renderLog(el, items) {
+  if (!items.length) { el.innerHTML = '<p class="mut">nothing yet.</p>'; return; }
+  el.replaceChildren(...items.map(it => {
+    const f = document.createElement('figure');
+    if (okImg(it.img)) { const i = document.createElement('img'); i.src = it.img; i.alt = 'motion snapshot'; i.onclick = () => { const big = new Image(); big.src = it.img; const c = document.createElement('p'); c.textContent = 'movement ' + day(it.at) + ' at ' + tm(it.at); modal([big, c]); }; f.append(i); }
+    const c = document.createElement('figcaption'); c.textContent = day(it.at) + ' ' + tm(it.at); f.append(c);
+    return f;
+  }));
+}
+
+// wake lock: keeps the screen from turning off
+let wl = null;
+async function keepAwake() {
+  if (wl || document.visibilityState !== 'visible') return;
+  try { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); } catch {}
+}
+
+/* ---------------- ROLE ---------------- */
+function go(role) {
+  save('okcam.role', role);
+  show($('home'), false); show($('cam'), role === 'cam'); show($('view'), role === 'view');
+  if (role === 'cam') camInit(); else viewInit();
+}
+$('pickCam').onclick = () => go('cam');
+$('pickView').onclick = () => go('view');
+$('camSwitch').onclick = e => { e.preventDefault(); save('okcam.role', 'view'); location.reload(); };
+$('viewSwitch').onclick = e => { e.preventDefault(); save('okcam.role', 'cam'); location.reload(); };
+
+function parsePair(s) {
+  const m = String(s || '').match(/watch=([a-z0-9-]+)\.([a-z0-9]+)/);
+  return m ? { id: m[1], key: m[2] } : null;
+}
+
+/* ---------------- CAMERA ---------------- */
+let cfg, stream = null, peer = null, peerTimer = null, camLog = [];
+const viewers = new Set(), calls = new Map();
+const pairUrl = () => location.origin + location.pathname + '#watch=' + cfg.id + '.' + cfg.key;
+
+function camStat(t, live) { $('camStat').textContent = t; $('camDot').classList.toggle('on', !!live); }
+function camCfgSave() { save('okcam.cam', cfg); }
+
+function camInit() {
+  cfg = Object.assign({ motion: true, sens: 2, q: '720', fps: 30, auto: 5, br: 0, plug: true, corr: 1, mic: false, alerts: false, facing: 'environment' }, load('okcam.cam') || {});
+  if (!cfg.id) { cfg.id = 'okcam-' + rand(14); cfg.key = rand(16); cfg.topic = 'okcam-' + rand(12); camCfgSave(); }
+  camLog = (load('okcam.log') || []).filter(x => x && x.at);
+  renderLog($('camLog'), camLog);
+  drawQr(); syncSettings(); batTick();
+  camStat('press start camera');
+  if (load('okcam.started')) camStart();
+}
+
+function drawQr() {
+  const box = $('qr'); box.textContent = '';
+  try { const q = qrcode(0, 'M'); q.addData(pairUrl()); q.make(); const i = new Image(); i.src = q.createDataURL(6, 2); i.alt = 'pairing QR code'; box.append(i); }
+  catch { box.textContent = pairUrl(); }
+}
+
+function syncSettings() {
+  $('sMotion').textContent = cfg.motion ? 'on' : 'off'; $('sMotion').classList.toggle('on', cfg.motion);
+  $('sMic').textContent = cfg.mic ? 'on' : 'off'; $('sMic').classList.toggle('on', cfg.mic);
+  $('sAlerts').textContent = cfg.alerts ? 'on' : 'off'; $('sAlerts').classList.toggle('on', cfg.alerts);
+  $('sSens').value = String(cfg.sens); $('sQ').value = cfg.q;
+  $('sFps').value = String(cfg.fps); $('sAuto').value = String(cfg.auto); $('sBr').value = String(cfg.br);
+  $('sPlug').textContent = cfg.plug ? 'on' : 'off'; $('sPlug').classList.toggle('on', cfg.plug);
+  $('topic').textContent = cfg.topic; show($('ntfyBox'), cfg.alerts);
+}
+
+const vCons = () => { const h = +cfg.q; return { facingMode: { ideal: cfg.facing }, width: { ideal: Math.round(h * 16 / 9) }, height: { ideal: h }, frameRate: { ideal: +cfg.fps, max: +cfg.fps } }; };
+async function getVideo() {
+  return navigator.mediaDevices.getUserMedia({
+    video: vCons(),
+    audio: cfg.mic ? { echoCancellation: true, noiseSuppression: true } : false
+  });
+}
+
+async function camStart() {
+  show($('camStart'), false);
+  $('camOver').textContent = '';
+  try {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = await getVideo();
+  } catch (e) {
+    show($('camStart'), true);
+    $('camOver').textContent = 'couldn\'t open the camera. allow camera access for this site in chrome, then press start again.';
+    camStat('no camera'); return;
+  }
+  $('camVid').srcObject = stream; $('camVid').play().catch(() => {});
+  save('okcam.started', true);
+  keepAwake();
+  motionReset();
+  if (!peer) startPeer(); else recallAll();
+}
+$('camStart').onclick = camStart;
+
+function startPeer() {
+  clearTimeout(peerTimer); peerTimer = null;
+  if (peer) { try { peer.destroy(); } catch {} }
+  camStat('going online…');
+  const p = peer = new Peer(cfg.id, { config: ICE, debug: 0 });
+  p.on('open', () => { if (p === peer) camStat('online, waiting for viewer', true); });
+  p.on('connection', conn => {
+    if (!conn.metadata || conn.metadata.key !== cfg.key) {
+      conn.on('open', () => { conn.send({ t: 'denied' }); setTimeout(() => conn.close(), 800); });
+      return;
+    }
+    conn.on('open', () => {
+      viewers.add(conn); updViewers();
+      conn.send({ t: 'log', items: camLog.slice(0, 12) });
+      sendStatus();
+      callViewer(conn);
+    });
+    conn.on('data', d => camCmd(d, conn));
+    const gone = () => { if (!viewers.has(conn)) return; viewers.delete(conn); const c = calls.get(conn); if (c) c.close(); calls.delete(conn); updViewers(); };
+    conn.on('close', gone); conn.on('error', gone);
+  });
+  p.on('disconnected', () => { if (p !== peer) return; camStat('reconnecting…'); setTimeout(() => { if (p === peer && p.disconnected && !p.destroyed) p.reconnect(); }, 3000); });
+  p.on('error', e => {
+    if (p !== peer) return;
+    if (e.type === 'unavailable-id') { camStat('waiting for old session to clear…'); restartPeer(15000); }
+    else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { camStat('offline, retrying…'); restartPeer(5000); }
+  });
+}
+// camera watchdog: revive the camera or the connection if anything died
+setInterval(() => {
+  if (!cfg || !stream) return;
+  const t = stream.getVideoTracks()[0];
+  if (!t || t.readyState === 'ended') { camStart(); return; }
+  if (peer && peer.destroyed && !peerTimer) startPeer();
+  else if (peer && peer.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch {} }
+}, 10000);
+function restartPeer(ms) { clearTimeout(peerTimer); peerTimer = setTimeout(startPeer, ms); }
+
+function updViewers() {
+  const n = viewers.size;
+  $('camViewers').textContent = n + ' watching';
+  if (peer && peer.open) camStat(n ? 'live' : 'online, waiting for viewer', true);
+  sendStatus();
+}
+
+function callViewer(conn) {
+  if (!stream || !peer || !viewers.has(conn)) return;
+  const old = calls.get(conn); if (old) old.close();
+  const c = peer.call(conn.peer, stream, { metadata: { key: cfg.key } });
+  calls.set(conn, c);
+  setTimeout(() => limitRate(c), 3000);
+}
+// data saver: caps the video bitrate of a stream
+async function limitRate(c) {
+  try {
+    const sn = c.peerConnection && c.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video'); if (!sn) return;
+    const p = sn.getParameters(); if (!p.encodings || !p.encodings.length) return;
+    if (+cfg.br) p.encodings[0].maxBitrate = cfg.br * 1000; else delete p.encodings[0].maxBitrate;
+    p.encodings[0].maxFramerate = +cfg.fps;
+    await sn.setParameters(p);
+  } catch {}
+}
+setInterval(() => calls.forEach(limitRate), 15000);
+function recallAll() { viewers.forEach(callViewer); }
+
+async function camCmd(d, conn) {
+  if (!d || typeof d !== 'object') return;
+  if (d.t === 'recall') callViewer(conn);
+  if (d.t === 'arm') { cfg.motion = !!d.on; camCfgSave(); syncSettings(); motionReset(); sendStatus(); }
+  if (d.t === 'flip') await flip();
+  if (d.t === 'torch') await torch(!!d.on);
+}
+
+async function flip() {
+  cfg.facing = cfg.facing === 'environment' ? 'user' : 'environment'; camCfgSave();
+  if (!stream) return;
+  const old = stream.getVideoTracks()[0];
+  if (old) { old.stop(); stream.removeTrack(old); }
+  let nt;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: vCons() });
+    nt = s.getVideoTracks()[0];
+  } catch { camStart(); return; }
+  stream.addTrack(nt);
+  $('camVid').srcObject = stream;
+  calls.forEach(c => { const sn = c.peerConnection && c.peerConnection.getSenders().find(x => x.track === null || (x.track && x.track.kind === 'video')); if (sn) sn.replaceTrack(nt); });
+  torchOn = false; motionReset(); sendStatus();
+}
+$('camFlip').onclick = flip;
+
+let torchOn = false;
+async function torch(on) {
+  const t = stream && stream.getVideoTracks()[0]; if (!t) return;
+  try { await t.applyConstraints({ advanced: [{ torch: on }] }); torchOn = on; } catch { torchOn = false; }
+  sendStatus();
+}
+
+let bat = null, mark = null, wasChg = null, lowSent = false;
+if (navigator.getBattery) navigator.getBattery().then(b => {
+  bat = b; wasChg = b.charging;
+  b.onlevelchange = () => { batTick(); sendStatus(); };
+  b.onchargingchange = () => {
+    if (cfg && wasChg && !b.charging && cfg.plug && stream) warn('⚠️ the camera phone was just unplugged!');
+    wasChg = b.charging; markReset(); batTick(); sendStatus();
+  };
+  markReset(); batTick();
+}).catch(() => {});
+// rough battery model in % per hour, tuned by real measurements over time (cfg.corr)
+function drain() {
+  const ff = { 5: .35, 15: .6, 30: 1, 60: 1.7 }[cfg.fps] || 1, qf = { 480: .75, 720: 1, 1080: 1.4 }[cfg.q] || 1;
+  const screen = !$('blk').classList.contains('hide') ? 1.5 : 7;
+  const cam = stream ? 4.5 * ff * qf : 0;
+  const send = viewers.size * 2.5 * qf * Math.min(ff, 1.3);
+  return screen + cam + send + (cfg.motion ? .5 : 0) + (cfg.mic ? .5 : 0);
+}
+function markReset() { mark = bat && !bat.charging ? { t: Date.now(), l: bat.level, model: [] } : null; }
+setInterval(() => { if (mark && cfg) mark.model.push(drain()); }, 30000);
+function batInfo() {
+  if (!bat || !cfg) return null;
+  const pct = Math.round(bat.level * 100);
+  if (bat.charging) return { pct, chg: true, txt: pct + '% · plugged in ⚡' };
+  if (mark && mark.model.length && mark.l - bat.level >= 0.03) {
+    const real = (mark.l - bat.level) * 100 / ((Date.now() - mark.t) / 3.6e6);
+    const avg = mark.model.reduce((a, b) => a + b, 0) / mark.model.length;
+    cfg.corr = Math.min(2.5, Math.max(.4, real / avg)); camCfgSave();
+  }
+  const mins = Math.round(pct / (drain() * cfg.corr) * 60);
+  return { pct, chg: false, mins, txt: pct + '% · about ' + Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm left' };
+}
+function batTick() {
+  const b = batInfo();
+  if (!b) { $('batBig').textContent = navigator.getBattery && !bat ? 'checking…' : 'battery info isn\'t available in this browser'; return; }
+  $('batBig').textContent = b.txt; $('camBatChip').textContent = '🔋 ' + b.txt; show($('camBatChip'), true);
+  if (!b.chg && b.pct <= 15 && !lowSent && cfg.plug) { lowSent = true; warn('🪫 camera phone battery is at ' + b.pct + '%'); }
+  if (b.chg) lowSent = false;
+}
+setInterval(batTick, 20000);
+function warn(msg) {
+  viewers.forEach(c => { try { c.open && c.send({ t: 'alert', msg }); } catch {} });
+  if (cfg.alerts) ntfy(null, msg);
+}
+function sendStatus() {
+  const b = batInfo();
+  const st = { t: 'st', motion: cfg && cfg.motion, torch: torchOn, n: viewers.size, bat: b ? b.pct : null, chg: b ? b.chg : null, mins: b ? b.mins : null, fps: cfg && +cfg.fps };
+  viewers.forEach(c => { try { c.open && c.send(st); } catch {} });
+}
+
+// motion detection: compares tiny grayscale frames
+const mc = document.createElement('canvas'); mc.width = 64; mc.height = 48;
+const mx = mc.getContext('2d', { willReadFrequently: true });
+let prev = null, hits = 0, quietUntil = 0, lastEvent = 0, lastAlert = 0;
+function motionReset() { prev = null; hits = 0; quietUntil = Date.now() + 4000; }
+setInterval(() => {
+  const v = $('camVid');
+  if (!cfg || !cfg.motion || !stream || v.readyState < 2) return;
+  mx.drawImage(v, 0, 0, 64, 48);
+  const px = mx.getImageData(0, 0, 64, 48).data, g = new Uint8Array(64 * 48);
+  for (let i = 0; i < g.length; i++) g[i] = (px[i * 4] * 3 + px[i * 4 + 1] * 6 + px[i * 4 + 2]) / 10;
+  if (prev && Date.now() > quietUntil) {
+    let ch = 0, sum = 0;
+    for (let i = 0; i < g.length; i++) { sum += g[i] - prev[i]; }
+    const shift = sum / g.length; // ignores whole-picture brightness changes
+    for (let i = 0; i < g.length; i++) if (Math.abs(g[i] - prev[i] - shift) > 28) ch++;
+    const frac = ch / g.length, need = [0, 0.09, 0.035, 0.014][cfg.sens] || 0.035;
+    hits = frac > need ? hits + 1 : 0;
+    if (hits >= 2) { hits = 0; motionEvent(); }
+  }
+  prev = g;
+}, 400);
+
+function snapshot(w, q) {
+  const v = $('camVid'), c = document.createElement('canvas');
+  c.width = w; c.height = Math.round(w * (v.videoHeight || 3) / (v.videoWidth || 4));
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return c;
+}
+
+function motionEvent() {
+  const now = Date.now();
+  if (now - lastEvent < 15000) return;
+  lastEvent = now;
+  const item = { at: now, img: snapshot(240, 0.55).toDataURL('image/jpeg', 0.55) };
+  camLog.unshift(item); camLog = camLog.slice(0, 24);
+  save('okcam.log', camLog); renderLog($('camLog'), camLog);
+  $('camFeed').classList.add('flash'); setTimeout(() => $('camFeed').classList.remove('flash'), 1500);
+  viewers.forEach(c => { try { c.open && c.send({ t: 'motion', item }); } catch {} });
+  if (cfg.alerts && now - lastAlert > 60000) { lastAlert = now; snapshot(640).toBlob(b => ntfy(b, 'movement at ' + tm(now)), 'image/jpeg', 0.7); }
+}
+
+async function ntfy(blob, msg) {
+  const url = 'https://ntfy.sh/' + encodeURIComponent(cfg.topic);
+  try {
+    if (!blob) throw 0;
+    const r = await fetch(url + '?' + new URLSearchParams({ title: 'okCAM: motion', message: msg, filename: 'snap.jpg', tags: 'rotating_light', priority: '4' }), { method: 'PUT', body: blob });
+    if (!r.ok) throw 0; return true;
+  } catch {
+    try { const r = await fetch(url, { method: 'POST', body: 'okCAM: ' + msg }); return r.ok; } catch { return false; }
+  }
+}
+
+$('sMotion').onclick = () => { cfg.motion = !cfg.motion; camCfgSave(); syncSettings(); motionReset(); sendStatus(); };
+$('sSens').onchange = e => { cfg.sens = +e.target.value; camCfgSave(); };
+$('sFps').onchange = async e => {
+  cfg.fps = +e.target.value; camCfgSave(); markReset();
+  const t = stream && stream.getVideoTracks()[0];
+  if (t) { try { await t.applyConstraints(vCons()); } catch { camStart(); } }
+  calls.forEach(limitRate); batTick(); sendStatus();
+};
+$('sAuto').onchange = e => { cfg.auto = +e.target.value; camCfgSave(); };
+$('sBr').onchange = e => { cfg.br = +e.target.value; camCfgSave(); calls.forEach(limitRate); };
+$('sPlug').onclick = () => { cfg.plug = !cfg.plug; camCfgSave(); syncSettings(); };
+$('sQ').onchange = e => { cfg.q = e.target.value; camCfgSave(); markReset(); batTick(); if (stream) camStart(); };
+$('sMic').onclick = () => { cfg.mic = !cfg.mic; camCfgSave(); syncSettings(); if (stream) camStart(); };
+$('sAlerts').onclick = () => { cfg.alerts = !cfg.alerts; camCfgSave(); syncSettings(); };
+$('testAlert').onclick = async () => { $('testRes').textContent = 'sending…'; const ok = await ntfy(stream ? await new Promise(r => snapshot(640).toBlob(r, 'image/jpeg', 0.7)) : null, 'test alert, it works'); $('testRes').textContent = ok ? 'sent ✓' : 'failed, check internet'; };
+$('sReset').onclick = () => {
+  if ($('sReset').textContent !== 'sure?') { $('sReset').textContent = 'sure?'; setTimeout(() => { $('sReset').textContent = 'reset'; }, 4000); return; }
+  cfg.id = 'okcam-' + rand(14); cfg.key = rand(16); camCfgSave(); viewers.forEach(c => c.close()); drawQr(); $('sReset').textContent = 'reset'; startPeer();
+};
+async function copy(txt, btn) { try { await navigator.clipboard.writeText(txt); const o = btn.textContent; btn.textContent = 'copied ✓'; setTimeout(() => { btn.textContent = o; }, 2000); } catch { banner(txt, 15000); } }
+$('copyLink').onclick = () => copy(pairUrl(), $('copyLink'));
+$('copyTopic').onclick = () => copy(cfg.topic, $('copyTopic'));
+
+// black screen saver (saves battery on OLED, keeps camera running)
+let blkMove = null, lastTouch = Date.now();
+function blackOn() {
+  if (!$('blk').classList.contains('hide')) return;
+  show($('blk'), true); $('blkTxt').textContent = 'tap to wake';
+  blkMove = setInterval(() => { const s = $('blkTxt'); s.style.left = Math.random() * 70 + 5 + '%'; s.style.top = Math.random() * 85 + 5 + '%'; s.textContent = (viewers.size ? '● live · ' : '') + tm(Date.now()).slice(0, 5); }, 20000);
+  batTick();
+}
+$('camBlack').onclick = blackOn;
+$('blk').onclick = () => { show($('blk'), false); clearInterval(blkMove); lastTouch = Date.now(); batTick(); };
+['pointerdown', 'keydown', 'scroll'].forEach(ev => addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
+setInterval(() => { if (cfg && stream && +cfg.auto && Date.now() - lastTouch > cfg.auto * 60000) blackOn(); }, 5000);
+
+/* ---------------- VIEWER ---------------- */
+let pair = null, vpeer = null, vconn = null, vcall = null, vTimer = null, vLogItems = [], lastFrameT = -1, stuck = 0, recorder = null;
+function vStat(t, live) { $('vStat').textContent = t; $('vDot').classList.toggle('on', !!live); }
+
+function viewInit() {
+  $('relayIn').value = load('okcam.relay') || '';
+  const fromHash = parsePair(location.hash);
+  if (fromHash) { pair = fromHash; save('okcam.pair', pair); history.replaceState(null, '', location.pathname); }
+  else pair = load('okcam.pair');
+  show($('pairBox'), !pair); show($('viewMain'), !!pair);
+  if (pair) vConnect();
+}
+$('pairGo').onclick = () => {
+  const p = parsePair($('pairIn').value);
+  if (!p) { banner('that doesn\'t look like a camera link. copy it again from the camera phone.'); return; }
+  pair = p; save('okcam.pair', p); show($('pairBox'), false); show($('viewMain'), true); vConnect();
+};
+$('unpair').onclick = e => { e.preventDefault(); try { localStorage.removeItem('okcam.pair'); } catch {} location.reload(); };
+
+let relayIce = [];
+async function loadRelay() {
+  const u = load('okcam.relay'); relayIce = [];
+  if (!u) return 'no relay';
+  try { const r = await fetch(u); const j = await r.json(); if (Array.isArray(j)) relayIce = j.filter(x => x && x.urls); return relayIce.length ? 'relay on ✓' : 'that link gave nothing back'; }
+  catch { return 'couldn\'t reach that link'; }
+}
+$('relaySave').onclick = async () => {
+  const u = $('relayIn').value.trim();
+  if (u && !/^https:\/\/[a-z0-9-]+\.metered\.live\//.test(u)) { $('relayRes').textContent = 'that should be a metered.live link'; return; }
+  save('okcam.relay', u || null); $('relayRes').textContent = 'checking…';
+  $('relayRes').textContent = await loadRelay(); vConnect();
+};
+async function vConnect() {
+  clearTimeout(vTimer);
+  if (load('okcam.relay') && !relayIce.length) await loadRelay();
+  if (vpeer) { try { vpeer.destroy(); } catch {} }
+  vconn = null; vcall = null;
+  vStat('connecting…'); $('vOver').textContent = 'connecting to camera…';
+  const p = vpeer = new Peer({ config: { iceServers: ICE.iceServers.concat(relayIce) }, debug: 0 });
+  p.on('open', () => { if (p === vpeer) openConn(); });
+  p.on('call', call => {
+    if (call.peer !== pair.id || !call.metadata || call.metadata.key !== pair.key) { call.close(); return; }
+    if (vcall && vcall !== call) vcall.close();
+    vcall = call; call.answer();
+    setTimeout(() => { const pc = call.peerConnection; if (pc) pc.addEventListener('iceconnectionstatechange', () => { if (call === vcall && pc.iceConnectionState === 'failed') { vStat('connection dropped'); vRetry(1500); } }); }, 0);
+    call.on('stream', s => { const v = $('viewVid'); v.srcObject = s; v.play().catch(() => {}); $('vOver').textContent = ''; vStat('live', true); stuck = 0; });
+  });
+  p.on('disconnected', () => { if (p === vpeer && !p.destroyed) setTimeout(() => { if (p === vpeer && p.disconnected && !p.destroyed) p.reconnect(); }, 2000); });
+  p.on('error', e => {
+    if (p !== vpeer) return;
+    if (e.type === 'peer-unavailable') { vStat('camera is offline'); $('vOver').textContent = 'camera phone is offline or the page is closed. retrying…'; vRetry(6000); }
+    else vRetry(5000);
+  });
+}
+function vRetry(ms) { clearTimeout(vTimer); vTimer = setTimeout(() => { if (vpeer && vpeer.open) openConn(); else vConnect(); }, ms); }
+
+function openConn() {
+  if (vconn) { try { vconn.close(); } catch {} }
+  const c = vconn = vpeer.connect(pair.id, { metadata: { key: pair.key }, reliable: true });
+  const to = setTimeout(() => { if (c === vconn && !c.open) vRetry(0); }, 15000);
+  c.on('open', () => { clearTimeout(to); vStat('getting video…'); });
+  c.on('data', vData);
+  c.on('close', () => { if (c !== vconn) return; vStat('lost the camera'); $('vOver').textContent = 'lost connection, retrying…'; vRetry(3000); });
+}
+
+function vData(d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.t === 'denied') { vconn = null; vStat('wrong code'); $('vOver').textContent = 'the camera got a new pairing code. scan the QR again.'; try { localStorage.removeItem('okcam.pair'); } catch {} show($('pairBox'), true); clearTimeout(vTimer); if (vpeer) vpeer.destroy(); vpeer = null; return; }
+  if (d.t === 'st') {
+    if (typeof d.bat === 'number') { const m = +d.mins; $('vBat').textContent = '🔋 ' + d.bat + '%' + (d.chg ? ' charging' : (m > 0 ? ' · ~' + Math.floor(m / 60) + 'h ' + (m % 60) + 'm left' : '')); show($('vBat'), true); }
+    $('vArm').textContent = d.motion ? 'motion on' : 'motion off'; show($('vArm'), true);
+    $('vMotion').textContent = 'motion: ' + (d.motion ? 'on' : 'off'); $('vMotion').classList.toggle('on', !!d.motion); $('vMotion').dataset.on = d.motion ? '1' : '';
+    $('vTorch').classList.toggle('on', !!d.torch); $('vTorch').dataset.on = d.torch ? '1' : '';
+  }
+  if (d.t === 'alert' && typeof d.msg === 'string') { banner(d.msg, 15000); beep(); }
+  if (d.t === 'log' && Array.isArray(d.items)) { vLogItems = d.items.filter(x => x && typeof x.at === 'number'); renderLog($('vLog'), vLogItems); }
+  if (d.t === 'motion' && d.item && typeof d.item.at === 'number') {
+    vLogItems.unshift(d.item); vLogItems = vLogItems.slice(0, 24); renderLog($('vLog'), vLogItems);
+    banner('🚨 movement at ' + tm(d.item.at));
+    beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  }
+}
+const send = m => { if (vconn && vconn.open) vconn.send(m); else banner('not connected to the camera right now.'); };
+
+// watchdog: if video freezes, ask the camera to resend it
+setInterval(() => {
+  if (!pair || !vpeer || document.visibilityState !== 'visible') return;
+  const v = $('viewVid');
+  if (vconn && vconn.open) {
+    if (v.srcObject && v.currentTime !== lastFrameT) { lastFrameT = v.currentTime; stuck = 0; return; }
+    stuck++;
+    if (stuck === 3) { vStat('getting video…'); send({ t: 'recall' }); }
+    if (stuck >= 8) { stuck = 0; vConnect(); }
+  }
+}, 2500);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  keepAwake();
+  if (pair && $('view').classList.contains('hide') === false && !(vconn && vconn.open)) vConnect();
+});
+window.addEventListener('online', () => { if (vpeer) vConnect(); if (peer) startPeer(); });
+
+let actx = null;
+function beep() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    [0, .25].forEach(t => { const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(actx.destination); g.gain.setValueAtTime(.25, actx.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, actx.currentTime + t + .2); o.start(actx.currentTime + t); o.stop(actx.currentTime + t + .2); });
+  } catch {}
+}
+document.addEventListener('click', () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch {} }, { once: true });
+
+$('vSound').onclick = () => { const v = $('viewVid'); v.muted = !v.muted; $('vSound').textContent = v.muted ? '🔇 sound off' : '🔊 sound on'; v.play().catch(() => {}); };
+$('vSnap').onclick = () => {
+  const v = $('viewVid'); if (!v.videoWidth) { banner('no video yet.'); return; }
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+  const img = new Image(); img.src = c.toDataURL('image/jpeg', 0.9);
+  const p = document.createElement('p'); p.className = 'mut'; p.textContent = 'press and hold the photo to save it.';
+  modal([img, p]);
+};
+$('vRec').onclick = () => {
+  const v = $('viewVid');
+  if (recorder) { recorder.stop(); return; }
+  if (!v.srcObject || !window.MediaRecorder) { banner('can\'t record right now.'); return; }
+  const type = ['video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const chunks = [];
+  try { recorder = new MediaRecorder(v.srcObject, type ? { mimeType: type } : {}); } catch { banner('recording isn\'t supported here.'); return; }
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    const blob = new Blob(chunks, { type: recorder.mimeType || type }); recorder = null;
+    $('vRec').textContent = '⏺ record'; $('vRec').classList.remove('on');
+    const url = URL.createObjectURL(blob), vid = document.createElement('video'); vid.src = url; vid.controls = true; vid.playsInline = true;
+    const a = document.createElement('a'); a.href = url; a.download = 'okcam-' + Date.now() + (blob.type.includes('mp4') ? '.mp4' : '.webm'); a.textContent = 'save video';
+    modal([vid, a]);
+  };
+  recorder.start(1000); $('vRec').textContent = '⏹ stop'; $('vRec').classList.add('on');
+};
+$('vFull').onclick = () => { const v = $('viewVid'), f = $('viewFeed'); if (f.requestFullscreen) f.requestFullscreen().catch(() => v.webkitEnterFullscreen && v.webkitEnterFullscreen()); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); };
+$('vMotion').onclick = () => send({ t: 'arm', on: !$('vMotion').dataset.on });
+$('vFlip').onclick = () => send({ t: 'flip' });
+$('vTorch').onclick = () => send({ t: 'torch', on: !$('vTorch').dataset.on });
+$('vRetry').onclick = () => vConnect();
+
+/* ---------------- START ---------------- */
+document.addEventListener('visibilitychange', keepAwake);
+setInterval(keepAwake, 30000);
+if (parsePair(location.hash)) go('view');
+else { const r = load('okcam.role'); if (r === 'cam' || r === 'view') go(r); else show($('home'), true); }
+}
+</script>
+</body>
+</html>
