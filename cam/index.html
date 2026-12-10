@@ -85,7 +85,7 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
   <div class="row">
     <button class="pri" id="camStart">start camera</button>
     <button id="camBlack">black screen</button>
-    <button id="camFlip">flip camera</button>
+    <button id="camFlip">switch lens</button>
   </div>
 
   <div class="card">
@@ -105,6 +105,8 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
     <h2>settings</h2>
     <div class="set"><span>motion detection</span><button id="sMotion">on</button></div>
     <div class="set"><span>sensitivity</span><select id="sSens"><option value="1">low</option><option value="2">medium</option><option value="3">high</option></select></div>
+    <div class="set"><span>lens<br><span class="mut">try each one to find the 0.5x</span></span><select id="sLens"><option value="">auto</option></select></div>
+    <div class="set hide" id="zoomRow"><span>zoom <b id="zoomVal"></b></span><input type="range" id="sZoom" style="width:140px;accent-color:var(--acc)"></div>
     <div class="set"><span>quality</span><select id="sQ"><option value="480">480p (saves data)</option><option value="720">720p</option><option value="1080">1080p</option></select></div>
     <div class="set"><span>fps (smoothness)<br><span class="mut">lower = longer battery</span></span><select id="sFps"><option value="60">60</option><option value="30">30</option><option value="15">15</option><option value="5">5</option></select></div>
     <div class="set"><span>auto black screen<br><span class="mut">after no touching</span></span><select id="sAuto"><option value="1">1 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
@@ -146,7 +148,9 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
     </div>
     <div class="row">
       <button id="vMotion">motion: …</button>
-      <button id="vFlip">flip camera</button>
+      <button id="vFlip">switch lens</button>
+      <button id="vZoomOut">➖ zoom</button>
+      <button id="vZoomIn">➕ zoom</button>
       <button id="vTorch">🔦 flashlight</button>
       <button id="vRetry">reconnect</button>
     </div>
@@ -255,7 +259,7 @@ function syncSettings() {
   $('topic').textContent = cfg.topic; show($('ntfyBox'), cfg.alerts);
 }
 
-const vCons = () => { const h = +cfg.q; return { facingMode: { ideal: cfg.facing }, width: { ideal: Math.round(h * 16 / 9) }, height: { ideal: h }, frameRate: { ideal: +cfg.fps, max: +cfg.fps } }; };
+const vCons = () => { const h = +cfg.q; return { ...(cfg.cam ? { deviceId: { exact: cfg.cam } } : { facingMode: { ideal: cfg.facing } }), zoom: true, width: { ideal: Math.round(h * 16 / 9) }, height: { ideal: h }, frameRate: { ideal: +cfg.fps, max: +cfg.fps } }; };
 async function getVideo() {
   return navigator.mediaDevices.getUserMedia({
     video: vCons(),
@@ -276,6 +280,8 @@ async function camStart() {
   }
   $('camVid').srcObject = stream; $('camVid').play().catch(() => {});
   save('okcam.started', true);
+  await listLenses(); zoomUi();
+  if (cfg.zoom) setZoom(cfg.zoom);
   keepAwake();
   motionReset();
   if (!peer) startPeer(); else recallAll();
@@ -352,25 +358,58 @@ async function camCmd(d, conn) {
   if (d.t === 'recall') callViewer(conn);
   if (d.t === 'arm') { cfg.motion = !!d.on; camCfgSave(); syncSettings(); motionReset(); sendStatus(); }
   if (d.t === 'flip') await flip();
+  if (d.t === 'zoom') { const cap = zoomUi(); if (cap) { const t = stream.getVideoTracks()[0], cur = t.getSettings().zoom || cap.min, stepz = Math.max((cap.max - cap.min) / 10, cap.step || 0.1); await setZoom(Math.min(cap.max, Math.max(cap.min, cur + (d.dir > 0 ? stepz : -stepz)))); } }
   if (d.t === 'torch') await torch(!!d.on);
 }
 
-async function flip() {
-  cfg.facing = cfg.facing === 'environment' ? 'user' : 'environment'; camCfgSave();
+// lenses: every camera the phone lets chrome use (ultra wide 0.5x shows up here if the phone shares it)
+let lenses = [];
+async function listLenses() {
+  try {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    let b = 0, f = 0;
+    lenses = all.map(d => { const front = /front|user|selfie/i.test(d.label); return { id: d.deviceId, name: front ? 'front' + (f++ ? ' ' + f : '') : 'back ' + (++b) + (b === 1 ? ' (main)' : '') }; });
+  } catch { lenses = []; }
+  const sel = $('sLens'); sel.replaceChildren(...[{ id: '', name: 'auto (back main)' }].concat(lenses).map(l => { const o = document.createElement('option'); o.value = l.id; o.textContent = l.name; return o; }));
+  sel.value = lenses.some(l => l.id === cfg.cam) ? cfg.cam : '';
+}
+const lensName = () => (lenses.find(l => l.id === cfg.cam) || { name: 'auto' }).name;
+function zoomUi() {
+  const t = stream && stream.getVideoTracks()[0], cap = t && t.getCapabilities ? t.getCapabilities().zoom : null;
+  show($('zoomRow'), !!cap && cap.max > cap.min);
+  if (!cap) return null;
+  const z = $('sZoom'); z.min = cap.min; z.max = cap.max; z.step = cap.step || 0.1; z.value = t.getSettings().zoom || cap.min;
+  $('zoomVal').textContent = (+z.value).toFixed(1) + 'x';
+  return cap;
+}
+async function setZoom(v) {
+  const t = stream && stream.getVideoTracks()[0]; if (!t) return;
+  try { await t.applyConstraints({ advanced: [{ zoom: v }] }); cfg.zoom = v; camCfgSave(); } catch {}
+  zoomUi(); motionReset(); sendStatus();
+}
+async function swapVideo() {
   if (!stream) return;
   const old = stream.getVideoTracks()[0];
   if (old) { old.stop(); stream.removeTrack(old); }
   let nt;
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: vCons() });
-    nt = s.getVideoTracks()[0];
-  } catch { camStart(); return; }
+  try { nt = (await navigator.mediaDevices.getUserMedia({ video: vCons() })).getVideoTracks()[0]; }
+  catch { cfg.cam = ''; camCfgSave(); camStart(); return; }
   stream.addTrack(nt);
   $('camVid').srcObject = stream;
   calls.forEach(c => { const sn = c.peerConnection && c.peerConnection.getSenders().find(x => x.track === null || (x.track && x.track.kind === 'video')); if (sn) sn.replaceTrack(nt); });
-  torchOn = false; motionReset(); sendStatus();
+  torchOn = false; motionReset(); zoomUi(); sendStatus();
+}
+async function useLens(id) { cfg.cam = id; cfg.zoom = null; camCfgSave(); $('sLens').value = id; await swapVideo(); }
+async function flip() {
+  if (!lenses.length) await listLenses();
+  const ids = lenses.map(l => l.id); if (!ids.length) return;
+  const i = ids.indexOf(cfg.cam);
+  await useLens(ids[(i + 1) % ids.length]);
 }
 $('camFlip').onclick = flip;
+$('sLens').onchange = e => useLens(e.target.value);
+$('sZoom').oninput = e => { $('zoomVal').textContent = (+e.target.value).toFixed(1) + 'x'; };
+$('sZoom').onchange = e => setZoom(+e.target.value);
 
 let torchOn = false;
 async function torch(on) {
@@ -425,7 +464,7 @@ function warn(msg) {
 }
 function sendStatus() {
   const b = batInfo();
-  const st = { t: 'st', motion: cfg && cfg.motion, torch: torchOn, n: viewers.size, bat: b ? b.pct : null, chg: b ? b.chg : null, mins: b ? b.mins : null, fps: cfg && +cfg.fps };
+  const st = { t: 'st', motion: cfg && cfg.motion, torch: torchOn, n: viewers.size, bat: b ? b.pct : null, chg: b ? b.chg : null, mins: b ? b.mins : null, fps: cfg && +cfg.fps, lens: cfg ? lensName() : '', zoom: stream && stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings().zoom || null : null };
   viewers.forEach(c => { try { c.open && c.send(st); } catch {} });
 }
 
@@ -487,7 +526,7 @@ $('sSens').onchange = e => { cfg.sens = +e.target.value; camCfgSave(); };
 $('sFps').onchange = async e => {
   cfg.fps = +e.target.value; camCfgSave(); markReset();
   const t = stream && stream.getVideoTracks()[0];
-  if (t) { try { await t.applyConstraints(vCons()); } catch { camStart(); } }
+  if (t) { try { const { zoom, ...c } = vCons(); await t.applyConstraints(c); } catch { camStart(); } }
   calls.forEach(limitRate); batTick(); sendStatus();
 };
 $('sAuto').onchange = e => { cfg.auto = +e.target.value; camCfgSave(); };
@@ -590,6 +629,9 @@ function vData(d) {
     if (typeof d.bat === 'number') { const m = +d.mins; $('vBat').textContent = '🔋 ' + d.bat + '%' + (d.chg ? ' charging' : (m > 0 ? ' · ~' + Math.floor(m / 60) + 'h ' + (m % 60) + 'm left' : '')); show($('vBat'), true); }
     $('vArm').textContent = d.motion ? 'motion on' : 'motion off'; show($('vArm'), true);
     $('vMotion').textContent = 'motion: ' + (d.motion ? 'on' : 'off'); $('vMotion').classList.toggle('on', !!d.motion); $('vMotion').dataset.on = d.motion ? '1' : '';
+    $('vFlip').textContent = 'lens: ' + String(d.lens || 'auto').slice(0, 20);
+    show($('vZoomIn'), typeof d.zoom === 'number'); show($('vZoomOut'), typeof d.zoom === 'number');
+    if (typeof d.zoom === 'number') $('vZoomIn').textContent = '➕ zoom (' + d.zoom.toFixed(1) + 'x)';
     $('vTorch').classList.toggle('on', !!d.torch); $('vTorch').dataset.on = d.torch ? '1' : '';
   }
   if (d.t === 'alert' && typeof d.msg === 'string') { banner(d.msg, 15000); beep(); }
@@ -657,6 +699,8 @@ $('vRec').onclick = () => {
 $('vFull').onclick = () => { const v = $('viewVid'), f = $('viewFeed'); if (f.requestFullscreen) f.requestFullscreen().catch(() => v.webkitEnterFullscreen && v.webkitEnterFullscreen()); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); };
 $('vMotion').onclick = () => send({ t: 'arm', on: !$('vMotion').dataset.on });
 $('vFlip').onclick = () => send({ t: 'flip' });
+$('vZoomIn').onclick = () => send({ t: 'zoom', dir: 1 });
+$('vZoomOut').onclick = () => send({ t: 'zoom', dir: -1 });
 $('vTorch').onclick = () => send({ t: 'torch', on: !$('vTorch').dataset.on });
 $('vRetry').onclick = () => vConnect();
 
