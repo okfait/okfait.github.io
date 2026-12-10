@@ -58,6 +58,7 @@ code{overflow-wrap:anywhere;font-size:14px;background:#0c0c0e;padding:2px 6px;bo
 .modal .box{background:var(--card);border-radius:16px;padding:16px;max-width:600px;width:100%}
 .modal img,.modal video{width:100%;border-radius:10px;display:block;margin-bottom:10px}
 a{color:var(--acc)}
+.loghead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.loghead h2{margin:0}
 summary{cursor:pointer;font-weight:500;min-height:28px}
 .batbig{font-size:28px;font-weight:700;line-height:1.15;margin:4px 0 6px}
 </style>
@@ -107,7 +108,6 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
     <div class="set"><span>sensitivity</span><select id="sSens"><option value="1">low</option><option value="2">medium</option><option value="3">high</option></select></div>
     <div class="set"><span>lens<br><span class="mut">try each one to find the 0.5x</span></span><select id="sLens"><option value="">auto</option></select></div>
     <div class="set hide" id="zoomRow"><span>zoom <b id="zoomVal"></b></span><input type="range" id="sZoom" style="width:140px;accent-color:var(--acc)"></div>
-    <div class="set"><span>view shape<br><span class="mut">4:3 uses the whole sensor = wider view</span></span><select id="sAr"><option value="16:9">16:9</option><option value="4:3">4:3 (wider)</option></select></div>
     <div class="set"><span>quality</span><select id="sQ"><option value="480">480p (saves data)</option><option value="720">720p</option><option value="1080">1080p</option></select></div>
     <div class="set"><span>fps (smoothness)<br><span class="mut">lower = longer battery</span></span><select id="sFps"><option value="60">60</option><option value="30">30</option><option value="15">15</option><option value="5">5</option></select></div>
     <div class="set"><span>auto black screen<br><span class="mut">after no touching</span></span><select id="sAuto"><option value="1">1 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="0">never</option></select></div>
@@ -123,7 +123,7 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
     <div class="set"><span>new pairing code<br><span class="mut">kicks every phone that's watching</span></span><button id="sReset">reset</button></div>
   </div>
 
-  <div class="card"><h2>motion log</h2><div class="log" id="camLog"><p class="mut">nothing yet.</p></div></div>
+  <div class="card"><div class="loghead"><h2>motion log</h2><button id="camClear">delete all</button></div><div class="log" id="camLog"><p class="mut">nothing yet.</p></div></div>
   <p class="mut">keep this phone plugged in, on this screen. <a href="#" id="camSwitch">switch to watcher mode</a></p>
 </section>
 
@@ -155,7 +155,7 @@ summary{cursor:pointer;font-weight:500;min-height:28px}
       <button id="vTorch">🔦 flashlight</button>
       <button id="vRetry">reconnect</button>
     </div>
-    <div class="card"><h2>motion log</h2><div class="log" id="vLog"><p class="mut">nothing yet.</p></div></div>
+    <div class="card"><div class="loghead"><h2>motion log</h2><button id="vClear">delete all</button></div><div class="log" id="vLog"><p class="mut">nothing yet.</p></div></div>
     <details class="card"><summary>not working on mobile data?</summary>
       <p class="mut" style="margin-top:8px">some phone networks block direct connections. a free relay fixes it: make a free account at metered.ca, open "TURN server", copy the "credentials API" link and paste it here.</p>
       <input type="text" id="relayIn" placeholder="https://yourname.metered.live/api/v1/turn/credentials?apiKey=...">
@@ -235,7 +235,7 @@ function camStat(t, live) { $('camStat').textContent = t; $('camDot').classList.
 function camCfgSave() { save('okcam.cam', cfg); }
 
 function camInit() {
-  cfg = Object.assign({ ar: '4:3', motion: true, sens: 2, q: '720', fps: 30, auto: 5, br: 0, plug: true, corr: 1, mic: false, alerts: false, facing: 'environment' }, load('okcam.cam') || {});
+  cfg = Object.assign({ motion: true, sens: 2, q: '720', fps: 30, auto: 5, br: 0, plug: true, corr: 1, mic: false, alerts: false, facing: 'environment' }, load('okcam.cam') || {});
   if (!cfg.id) { cfg.id = 'okcam-' + rand(14); cfg.key = rand(16); cfg.topic = 'okcam-' + rand(12); camCfgSave(); }
   camLog = (load('okcam.log') || []).filter(x => x && x.at);
   renderLog($('camLog'), camLog);
@@ -255,12 +255,12 @@ function syncSettings() {
   $('sMic').textContent = cfg.mic ? 'on' : 'off'; $('sMic').classList.toggle('on', cfg.mic);
   $('sAlerts').textContent = cfg.alerts ? 'on' : 'off'; $('sAlerts').classList.toggle('on', cfg.alerts);
   $('sSens').value = String(cfg.sens); $('sQ').value = cfg.q;
-  $('sAr').value = cfg.ar; $('sFps').value = String(cfg.fps); $('sAuto').value = String(cfg.auto); $('sBr').value = String(cfg.br);
+  $('sFps').value = String(cfg.fps); $('sAuto').value = String(cfg.auto); $('sBr').value = String(cfg.br);
   $('sPlug').textContent = cfg.plug ? 'on' : 'off'; $('sPlug').classList.toggle('on', cfg.plug);
   $('topic').textContent = cfg.topic; show($('ntfyBox'), cfg.alerts);
 }
 
-const vCons = () => { const h = +cfg.q; return { ...(cfg.cam ? { deviceId: { exact: cfg.cam } } : { facingMode: { ideal: cfg.facing } }), zoom: true, width: { ideal: Math.round(h * (cfg.ar === '4:3' ? 4 / 3 : 16 / 9)) }, height: { ideal: h }, frameRate: { ideal: +cfg.fps, max: +cfg.fps } }; };
+const vCons = () => { const h = +cfg.q; return { ...(cfg.cam ? { deviceId: { exact: cfg.cam } } : { facingMode: { ideal: cfg.facing } }), zoom: true, width: { ideal: Math.round(h * 16 / 9) }, height: { ideal: h }, frameRate: { ideal: +cfg.fps, max: +cfg.fps } }; };
 async function getVideo() {
   return navigator.mediaDevices.getUserMedia({
     video: vCons(),
@@ -304,11 +304,18 @@ function startPeer() {
       viewers.add(conn); updViewers();
       conn.send({ t: 'log', items: camLog.slice(0, 12) });
       sendStatus();
-      callViewer(conn);
     });
     conn.on('data', d => camCmd(d, conn));
-    const gone = () => { if (!viewers.has(conn)) return; viewers.delete(conn); const c = calls.get(conn); if (c) c.close(); calls.delete(conn); updViewers(); };
+    const gone = () => { if (!viewers.has(conn)) return; viewers.delete(conn); const c = calls.get(conn.peer); if (c) c.close(); calls.delete(conn.peer); updViewers(); };
     conn.on('close', gone); conn.on('error', gone);
+  });
+  p.on('call', call => {
+    if (!call.metadata || call.metadata.key !== cfg.key || !stream) { call.close(); return; }
+    const old = calls.get(call.peer); if (old && old !== call) old.close();
+    calls.set(call.peer, call);
+    call.answer(stream);
+    call.on('close', () => { if (calls.get(call.peer) === call) calls.delete(call.peer); });
+    setTimeout(() => limitRate(call), 3000);
   });
   p.on('disconnected', () => { if (p !== peer) return; camStat('reconnecting…'); setTimeout(() => { if (p === peer && p.disconnected && !p.destroyed) p.reconnect(); }, 3000); });
   p.on('error', e => {
@@ -334,13 +341,8 @@ function updViewers() {
   sendStatus();
 }
 
-function callViewer(conn) {
-  if (!stream || !peer || !viewers.has(conn)) return;
-  const old = calls.get(conn); if (old) old.close();
-  const c = peer.call(conn.peer, stream, { metadata: { key: cfg.key } });
-  calls.set(conn, c);
-  setTimeout(() => limitRate(c), 3000);
-}
+// asks a viewer to (re)start the video call
+function callViewer(conn) { try { conn.open && conn.send({ t: 'redo' }); } catch {} }
 // data saver: caps the video bitrate of a stream
 async function limitRate(c) {
   try {
@@ -357,6 +359,7 @@ function recallAll() { viewers.forEach(callViewer); }
 async function camCmd(d, conn) {
   if (!d || typeof d !== 'object') return;
   if (d.t === 'recall') callViewer(conn);
+  if (d.t === 'clear') clearLog();
   if (d.t === 'arm') { cfg.motion = !!d.on; camCfgSave(); syncSettings(); motionReset(); sendStatus(); }
   if (d.t === 'flip') await flip();
   if (d.t === 'zoom') { const cap = zoomUi(); if (cap) { const t = stream.getVideoTracks()[0], cur = t.getSettings().zoom || cap.min, stepz = Math.max((cap.max - cap.min) / 10, cap.step || 0.1); await setZoom(Math.min(cap.max, Math.max(cap.min, cur + (d.dir > 0 ? stepz : -stepz)))); } }
@@ -500,6 +503,16 @@ function snapshot(w, q) {
   return c;
 }
 
+function clearLog() {
+  camLog = []; save('okcam.log', camLog); renderLog($('camLog'), camLog);
+  viewers.forEach(c => { try { c.open && c.send({ t: 'log', items: [] }); } catch {} });
+}
+function confirmBtn(btn, fn) {
+  if (btn.dataset.sure) { delete btn.dataset.sure; btn.textContent = 'delete all'; fn(); return; }
+  btn.dataset.sure = '1'; btn.textContent = 'sure? tap again';
+  setTimeout(() => { delete btn.dataset.sure; btn.textContent = 'delete all'; }, 4000);
+}
+$('camClear').onclick = () => confirmBtn($('camClear'), clearLog);
 function motionEvent() {
   const now = Date.now();
   if (now - lastEvent < 15000) return;
@@ -531,7 +544,6 @@ $('sFps').onchange = async e => {
   if (t) { try { const { zoom, ...c } = vCons(); await t.applyConstraints(c); } catch { camStart(); } }
   calls.forEach(limitRate); batTick(); sendStatus();
 };
-$('sAr').onchange = e => { cfg.ar = e.target.value; camCfgSave(); if (stream) swapVideo(); };
 $('sAuto').onchange = e => { cfg.auto = +e.target.value; camCfgSave(); };
 $('sBr').onchange = e => { cfg.br = +e.target.value; camCfgSave(); calls.forEach(limitRate); };
 $('sPlug').onclick = () => { cfg.plug = !cfg.plug; camCfgSave(); syncSettings(); };
@@ -600,13 +612,6 @@ async function vConnect() {
   vStat('connecting…'); $('vOver').textContent = 'connecting to camera…';
   const p = vpeer = new Peer({ config: { iceServers: ICE.iceServers.concat(relayIce) }, debug: 0 });
   p.on('open', () => { if (p === vpeer) openConn(); });
-  p.on('call', call => {
-    if (call.peer !== pair.id || !call.metadata || call.metadata.key !== pair.key) { call.close(); return; }
-    if (vcall && vcall !== call) vcall.close();
-    vcall = call; call.answer();
-    setTimeout(() => { const pc = call.peerConnection; if (pc) pc.addEventListener('iceconnectionstatechange', () => { if (call === vcall && pc.iceConnectionState === 'failed') { vStat('connection dropped'); vRetry(1500); } }); }, 0);
-    call.on('stream', s => { const v = $('viewVid'); v.srcObject = s; v.play().catch(() => {}); $('vOver').textContent = ''; vStat('live', true); stuck = 0; });
-  });
   p.on('disconnected', () => { if (p === vpeer && !p.destroyed) setTimeout(() => { if (p === vpeer && p.disconnected && !p.destroyed) p.reconnect(); }, 2000); });
   p.on('error', e => {
     if (p !== vpeer) return;
@@ -614,13 +619,32 @@ async function vConnect() {
     else vRetry(5000);
   });
 }
+// tiny blank stream so the iPhone can start the call itself (it then gets the camera's video back)
+let dummy = null;
+function dummyStream() {
+  if (dummy && dummy.getTracks().every(t => t.readyState === 'live')) return dummy;
+  const c = document.createElement('canvas'); c.width = c.height = 16;
+  const x = c.getContext('2d'); x.fillRect(0, 0, 16, 16);
+  dummy = c.captureStream ? c.captureStream(1) : new MediaStream();
+  setInterval(() => x.fillRect(0, 0, 16, 16), 1000);
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const d = actx.createMediaStreamDestination(); dummy.addTrack(d.stream.getAudioTracks()[0]); } catch {}
+  return dummy;
+}
+function startCall() {
+  if (!vpeer || !vconn || !vconn.open) return;
+  if (vcall) { try { vcall.close(); } catch {} }
+  const call = vcall = vpeer.call(pair.id, dummyStream(), { metadata: { key: pair.key } });
+  if (!call) return;
+  call.on('stream', s => { if (call !== vcall) return; const v = $('viewVid'); v.srcObject = s; v.play().catch(() => {}); $('vOver').textContent = ''; vStat('live', true); stuck = 0; });
+  setTimeout(() => { const pc = call.peerConnection; if (pc) pc.addEventListener('iceconnectionstatechange', () => { if (call === vcall && pc.iceConnectionState === 'failed') { vStat('connection dropped'); vRetry(1500); } }); }, 0);
+}
 function vRetry(ms) { clearTimeout(vTimer); vTimer = setTimeout(() => { if (vpeer && vpeer.open) openConn(); else vConnect(); }, ms); }
 
 function openConn() {
   if (vconn) { try { vconn.close(); } catch {} }
   const c = vconn = vpeer.connect(pair.id, { metadata: { key: pair.key }, reliable: true });
   const to = setTimeout(() => { if (c === vconn && !c.open) vRetry(0); }, 15000);
-  c.on('open', () => { clearTimeout(to); vStat('getting video…'); });
+  c.on('open', () => { clearTimeout(to); vStat('getting video…'); startCall(); });
   c.on('data', vData);
   c.on('close', () => { if (c !== vconn) return; vStat('lost the camera'); $('vOver').textContent = 'lost connection, retrying…'; vRetry(3000); });
 }
@@ -637,6 +661,7 @@ function vData(d) {
     if (typeof d.zoom === 'number') $('vZoomIn').textContent = '➕ zoom (' + d.zoom.toFixed(1) + 'x)';
     $('vTorch').classList.toggle('on', !!d.torch); $('vTorch').dataset.on = d.torch ? '1' : '';
   }
+  if (d.t === 'redo') startCall();
   if (d.t === 'alert' && typeof d.msg === 'string') { banner(d.msg, 15000); beep(); }
   if (d.t === 'log' && Array.isArray(d.items)) { vLogItems = d.items.filter(x => x && typeof x.at === 'number'); renderLog($('vLog'), vLogItems); }
   if (d.t === 'motion' && d.item && typeof d.item.at === 'number') {
@@ -654,7 +679,7 @@ setInterval(() => {
   if (vconn && vconn.open) {
     if (v.srcObject && v.currentTime !== lastFrameT) { lastFrameT = v.currentTime; stuck = 0; return; }
     stuck++;
-    if (stuck === 3) { vStat('getting video…'); send({ t: 'recall' }); }
+    if (stuck === 3) { vStat('getting video…'); startCall(); }
     if (stuck >= 8) { stuck = 0; vConnect(); }
   }
 }, 2500);
@@ -705,6 +730,7 @@ $('vFlip').onclick = () => send({ t: 'flip' });
 $('vZoomIn').onclick = () => send({ t: 'zoom', dir: 1 });
 $('vZoomOut').onclick = () => send({ t: 'zoom', dir: -1 });
 $('vTorch').onclick = () => send({ t: 'torch', on: !$('vTorch').dataset.on });
+$('vClear').onclick = () => confirmBtn($('vClear'), () => send({ t: 'clear' }));
 $('vRetry').onclick = () => vConnect();
 
 /* ---------------- START ---------------- */
